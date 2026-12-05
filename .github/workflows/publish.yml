@@ -1,0 +1,51 @@
+name: Publish to npm
+
+# Fires when a GitHub Release is published (the dcxv-cli scheme). No token stored here: npm
+# Trusted Publishing (OIDC) swaps this workflow's GitHub identity for a short-lived publish
+# credential. Set it up once at https://www.npmjs.com/package/n8n-nodes-dcxv/access ->
+# Trusted Publisher: GitHub Actions, repo dcxv-com/n8n-nodes-dcxv, workflow publish.yml.
+# n8n verification needs a GitHub Actions publish with provenance (since 2026-05-01).
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write # npm OIDC trusted publishing + provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+
+      # the latest npm CLI (OIDC publishing) needs Node ^22.22 / ^24.15 / >=26
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm install -g npm@latest
+
+      - run: npm ci
+
+      - name: Verify package.json version matches the release tag
+        run: |
+          pkg_version="v$(node -p "require('./package.json').version")"
+          tag="${{ github.event.release.tag_name }}"
+          if [ "$pkg_version" != "$tag" ] && [ "${pkg_version#v}" != "$tag" ]; then
+            echo "package.json version ($pkg_version) does not match release tag ($tag)." >&2
+            exit 1
+          fi
+
+      - run: npm run lint
+
+      - run: npm run build
+
+      - run: bun test test
+
+      # prepublishOnly (n8n-node prerelease) refuses a publish without RELEASE_MODE
+      - run: npm publish --provenance --access public
+        env:
+          RELEASE_MODE: 'true'
