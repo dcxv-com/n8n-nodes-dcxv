@@ -7,6 +7,8 @@ export const fakeContext = ({
   continueOnFail = false,
   mode = 'trigger',
   staticData = {},
+  nodeId = '8c3e1f2a-0b4d-4e5f-9a6b-7c8d9e0f1a2b',
+  runIndex = 0,
 } = {}) => {
   const calls = []
   const queue = [...answers]
@@ -21,10 +23,11 @@ export const fakeContext = ({
       throw new Error(`no parameter ${name}`)
     },
     getCredentials: async () => credentials,
-    getNode: () => ({ id: 'n1', name: 'DCXV', type: 'n8n-nodes-dcxv.dcxv', typeVersion: 1, position: [0, 0], parameters: {} }),
+    getNode: () => ({ id: nodeId, name: 'DCXV', type: 'n8n-nodes-dcxv.dcxv', typeVersion: 1, position: [0, 0], parameters: {} }),
     continueOnFail: () => continueOnFail,
     getMode: () => mode,
     getExecutionId: () => '4242',
+    getWorkflowDataProxy: () => ({ $runIndex: runIndex }),
     getWorkflowStaticData: () => staticData,
     helpers: {
       httpRequestWithAuthentication: async (credential, options) => {

@@ -30,9 +30,9 @@ describe('server ready', () => {
 
   test('a new server already active at its first sight fires', async () => {
     const p = series('serverReady')
-    await p(gql({ productMy: [] }))
-    const out = await p(gql({ productMy: [active(7)] }))
-    expect(out[0][0].json.id).toBe(7)
+    await p(gql({ productMy: [active(1)] }))
+    const out = await p(gql({ productMy: [active(1), active(7)] }))
+    expect(out[0].map((o) => o.json.id)).toEqual([7])
   })
 
   test('an unblock is not "ready"', async () => {
@@ -73,6 +73,29 @@ describe('an empty list after servers (api-my answers [] on a failed DB read)', 
     const out = await p(gql({ productMy: [] }))
     expect(out[0].map((o) => [o.json.id, o.json.status])).toEqual([[1, 'deleted']])
     expect(await p(gql({ productMy: [] }))).toBeNull()
+  })
+
+  test('after a longer outage the servers coming back are not "ready"', async () => {
+    const p = series('serverReady')
+    await p(gql({ productMy: [active(1)] }))
+    await p(gql({ productMy: [] }))
+    await p(gql({ productMy: [] }))
+    expect(await p(gql({ productMy: [active(1)] }))).toBeNull()
+    // a really new server still fires
+    expect((await p(gql({ productMy: [active(1), active(2)] })))[0].map((o) => o.json.id)).toEqual([2])
+  })
+
+  test('an empty first poll is not a baseline: the next list is recorded silently', async () => {
+    const p = series('serverReady')
+    expect(await p(gql({ productMy: [] }))).toBeNull()
+    expect(await p(gql({ productMy: [active(1)] }))).toBeNull()
+  })
+
+  test('an account with no servers: two empty polls make the baseline, its first server fires', async () => {
+    const p = series('serverReady')
+    await p(gql({ productMy: [] }))
+    await p(gql({ productMy: [] }))
+    expect((await p(gql({ productMy: [active(9)] })))[0][0].json.id).toBe(9)
   })
 })
 

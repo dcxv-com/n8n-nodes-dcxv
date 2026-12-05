@@ -175,6 +175,13 @@ export const buildOrderInput = (p: OrderParams): IDataObject => {
   return inp
 }
 
+// api-my keys idem on client + key only: anything that may order again in the same execution
+// (a second Order node, a loop, an AI tool call) needs its own key; 8-64 of [A-Za-z0-9_-]
+export const defaultIdem = (executionId: string, nodeId: string, runIndex: number, item: number) => {
+  const clean = (v: unknown) => String(v ?? '').replace(/[^A-Za-z0-9]/g, '')
+  return `n8n-${clean(executionId).slice(0, 20)}-${clean(nodeId).slice(0, 12)}-${runIndex}-${item}`.slice(0, 64)
+}
+
 export const POWER_COMMANDS: Record<string, string> = {
   start: 'START',
   stop: 'STOP',
@@ -258,6 +265,7 @@ export interface Change {
 }
 
 // Servers whose status differs from the last poll; a server gone from the list is reported as 'deleted'
+// once and kept as a 'deleted' tombstone, so an id that comes back is never "new" (no false Ready)
 export const diffServers = (prev: Record<string, string>, servers: IDataObject[]) => {
   const next: Record<string, string> = {}
   const changes: Change[] = []
@@ -269,7 +277,9 @@ export const diffServers = (prev: Record<string, string>, servers: IDataObject[]
     if (prev[id] !== status) changes.push({ server: s, status, previousStatus: prev[id] ?? null })
   }
   for (const id of Object.keys(prev)) {
-    if (!(id in next)) changes.push({ server: { id: Number(id) }, status: 'deleted', previousStatus: prev[id] })
+    if (id in next) continue
+    next[id] = 'deleted'
+    if (prev[id] !== 'deleted') changes.push({ server: { id: Number(id) }, status: 'deleted', previousStatus: prev[id] })
   }
   return { next, changes }
 }

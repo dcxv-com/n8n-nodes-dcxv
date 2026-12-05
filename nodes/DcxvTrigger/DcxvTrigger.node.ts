@@ -81,8 +81,10 @@ export class DcxvTrigger implements INodeType {
     if (!Array.isArray(data.productMy)) throw new NodeOperationError(this.getNode(), 'Not authenticated: the key is invalid or has no read scope')
     const servers = (data.productMy as IDataObject[]).filter(Boolean)
     const first = state.statuses === undefined
-    // api-my answers [] when its DB read fails: one empty list after a non-empty one is not believed
-    if (!manual && !servers.length && Object.keys(state.statuses || {}).length && !state.emptyOnce) {
+    // api-my answers [] when its DB read fails: an empty list is believed only at the second poll in a row,
+    // also as the first baseline (an empty baseline would make every server "new" at the next poll)
+    const live = Object.values(state.statuses || {}).some((v) => v !== 'deleted')
+    if (!manual && !servers.length && (first || live) && !state.emptyOnce) {
       state.emptyOnce = true
       return null
     }

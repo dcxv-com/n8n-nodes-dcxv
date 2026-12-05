@@ -221,15 +221,25 @@ describe('order', () => {
     await expect(run(ctx)).rejects.toThrow('API key scope: write + billing required')
   })
 
-  test('no key given: a default per execution and item, the same on a retry of the execution', async () => {
-    const answers = () => [OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: { id: 777 } })]
-    const p = { ...params, additionalFields: {} }
-    const a = fakeContext({ params: [p], answers: answers() })
-    const b = fakeContext({ params: [p], answers: answers() })
-    await run(a)
-    await run(b)
-    expect(body(a.calls[2]).variables.inp.idem).toBe('n8n-4242-0')
-    expect(body(b.calls[2]).variables.inp.idem).toBe('n8n-4242-0')
+  const answers = () => [OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: { id: 777 } })]
+  const idemOf = async (opts) => {
+    const ctx = fakeContext({ params: [{ ...params, additionalFields: {} }], answers: answers(), ...opts })
+    await run(ctx)
+    return body(ctx.calls[2]).variables.inp.idem
+  }
+
+  test('no key given: the default is execution + node + run + item, and the same on Retry On Fail', async () => {
+    const k = await idemOf({})
+    expect(k).toBe('n8n-4242-8c3e1f2a0b4d-0-0')
+    expect(k).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
+    // Retry On Fail repeats the same execution, node and run
+    expect(await idemOf({})).toBe(k)
+  })
+
+  test('another Order node or another run (a loop, a second tool call) of one execution gets its own key', async () => {
+    const k = await idemOf({})
+    expect(await idemOf({ nodeId: '11111111-2222-3333-4444-555555555555' })).not.toBe(k)
+    expect(await idemOf({ runIndex: 1 })).toBe('n8n-4242-8c3e1f2a0b4d-1-0')
   })
 
   test('two items get two default keys', async () => {
@@ -240,8 +250,8 @@ describe('order', () => {
     })
     const [out] = await run(ctx)
     expect(out.map((o) => o.json.id)).toEqual([1, 2])
-    expect(body(ctx.calls[2]).variables.inp.idem).toBe('n8n-4242-0')
-    expect(body(ctx.calls[5]).variables.inp.idem).toBe('n8n-4242-1')
+    expect(body(ctx.calls[2]).variables.inp.idem).toBe('n8n-4242-8c3e1f2a0b4d-0-0')
+    expect(body(ctx.calls[5]).variables.inp.idem).toBe('n8n-4242-8c3e1f2a0b4d-0-1')
   })
 
   test('one literal key on two items: the second item orders nothing', async () => {

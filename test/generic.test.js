@@ -7,6 +7,7 @@ import {
   checkSetResult,
   clusterOptions,
   dcxvRequest,
+  defaultIdem,
   diffServers,
   isReady,
   osOptions,
@@ -103,6 +104,8 @@ describe('credential test request', () => {
   test('https base URL is used, trailing slashes dropped', () => {
     expect(baseURL('https://dcxv.com')).toBe('https://dcxv.com')
     expect(baseURL(' https://dcxv.com// ')).toBe('https://dcxv.com')
+    expect(baseURL('HTTPS://dcxv.com')).toBe('HTTPS://dcxv.com')
+    expect(baseUrlOf('HTTPS://dcxv.com')).toBe('HTTPS://dcxv.com')
     // empty = the default, as the node does
     expect(baseURL('')).toBe('https://dcxv.com')
     expect(baseURL(undefined)).toBe('https://dcxv.com')
@@ -241,12 +244,29 @@ describe('server status and diff', () => {
       { id: 4, installed: null, active: false },
     ]
     const { next, changes } = diffServers(prev, servers)
-    expect(next).toEqual({ '1': 'active', '2': 'active', '4': 'pending' })
+    expect(next).toEqual({ '1': 'active', '2': 'active', '4': 'pending', '3': 'deleted' })
     expect(changes.map((c) => [c.server.id, c.previousStatus, c.status])).toEqual([
       [1, 'pending', 'active'],
       [4, null, 'pending'],
       [3, 'active', 'deleted'],
     ])
+  })
+
+  test('diffServers: a deleted server is reported once, and is not new when it comes back', () => {
+    const { next } = diffServers({ '3': 'active' }, [])
+    expect(next).toEqual({ '3': 'deleted' })
+    expect(diffServers(next, []).changes).toEqual([])
+    const back = diffServers(next, [{ id: 3, installed: 1, active: true }]).changes
+    expect(back.map((c) => [c.previousStatus, c.status])).toEqual([['deleted', 'active']])
+    expect(isReady(back[0])).toBe(false)
+  })
+
+  test('defaultIdem: allowed characters, bounded length', () => {
+    expect(defaultIdem('4242', '8c3e1f2a-0b4d-4e5f', 0, 3)).toBe('n8n-4242-8c3e1f2a0b4d-0-3')
+    const long = defaultIdem('9'.repeat(40), 'x'.repeat(40), 123456, 999999)
+    expect(long).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
+    expect(defaultIdem('', '', 0, 0)).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
+    expect(defaultIdem('a/b c', 'é!', 0, 0)).toBe('n8n-abc--0-0')
   })
 
   test('diffServers: same list twice = no changes (idempotent)', () => {

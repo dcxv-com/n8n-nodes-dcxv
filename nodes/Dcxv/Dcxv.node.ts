@@ -15,6 +15,7 @@ import {
   checkPtrResult,
   checkSetResult,
   clusterOptions,
+  defaultIdem,
   dcxvRequest,
   M_PRODUCT_ORDER,
   M_PRODUCT_REM,
@@ -157,7 +158,7 @@ export class Dcxv implements INodeType {
 
       // reinstall
       {
-        displayName: 'Reinstalling wipes the server disk: every file on it is lost',
+        displayName: 'Reinstalling wipes the server disk: every file on it is lost, and a Kubernetes install is removed',
         name: 'reinstallNotice',
         type: 'notice',
         default: '',
@@ -358,8 +359,9 @@ export class Dcxv implements INodeType {
             backup: Number(extra.backup ?? 0),
             hostname: extra.hostname as string,
             sshkey: extra.sshkey as string,
-            // default: stable across Retry On Fail of this execution, so a retry gets the first order back
-            idem: (extra.idem as string) || `n8n-${this.getExecutionId()}-${i}`,
+            // default: one key per execution, node, run (a loop, another tool call) and item; Retry On Fail
+            // repeats the same run, so a retry gets the first order back instead of a second server
+            idem: (extra.idem as string) || defaultIdem(this.getExecutionId(), this.getNode().id, Number(this.getWorkflowDataProxy(i).$runIndex ?? 0), i),
           }), i)
           if (idems.has(inp.idem as string)) throw fail(`Idempotency key "${inp.idem}" is already used by another item of this run: give each item its own key`, i)
           idems.add(inp.idem as string)

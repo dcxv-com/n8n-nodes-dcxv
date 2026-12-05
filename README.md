@@ -44,13 +44,13 @@ The credential test reads your account (`userMy`), so the key needs the `read` s
 | Server | Order | orders a cloud server: cluster, OS, vCPU, RAM, disk, IPv4, backups, hostname, SSH key, idempotency key. **Spends money.** | read + write + billing |
 | Server | Delete | deletes a server. **Irreversible.** | write |
 | Server | Power | start, stop (hard off), reset (hard reset), shutdown (graceful) | write |
-| Server | Reinstall | reinstalls the OS of a cloud server. **Wipes the disk.** | write (read for the OS list) |
+| Server | Reinstall | reinstalls the OS of a cloud server. **Wipes the disk** (and removes a Kubernetes install). | write (read for the OS list) |
 | Server | Set rDNS | sets the PTR of one IPv4 / IPv6 address of the server | write |
 
 Notes:
 
 - **Credentials are never in the output by default.** Get Many, Get, Order and the trigger leave out `pass`, `ipmi` and `k8sKubeconfig`. Only Get with **Include Credentials** returns them, and then they are stored in the n8n execution log.
-- **Order** first asks the API for the price of the configuration, then orders at that price. It is paid from the balance when the balance covers it; otherwise the order is placed unpaid and waits for payment (`active` false, no `next_pay`). Each item gets an idempotency key (default `n8n-<execution id>-<item index>`), so Retry On Fail inside one execution gets the first order back instead of buying a second server; a new execution (a manual re-run) is a new order. A custom **Idempotency Key** must be 8-64 characters and different for every item (for example `={{ 'order-' + $json.ref }}`); the same key within 10 minutes returns the first order.
+- **Order** first asks the API for the price of the configuration, then orders at that price. It is paid from the balance when the balance covers it; otherwise the order is placed unpaid and waits for payment (`active` false, no `next_pay`). Each order gets an idempotency key (default: execution, node, run and item), so Retry On Fail inside one execution gets the first order back instead of buying a second server; a new execution (a manual re-run) is a new order. A custom **Idempotency Key** must be 8-64 characters and different for every order (for example `={{ 'order-' + $json.ref }}`): a repeated key returns the first order instead of a new server. The API accepts 5 orders a minute per account; a bigger batch fails part-way (`rate limit`).
 - **AI agents:** the node can be used as an AI tool. Give an agent a key with only the scopes it should have: a `read` key cannot order, delete or change anything.
 - Power actions have a cooldown: the same action on the same server again within a short time answers `rate limit <seconds>`.
 - A refused change is an error, never a silent success: a locked server, a server of another account, an address that is not on the server, or a power command the server did not confirm.
@@ -65,7 +65,7 @@ Notes:
 | Server Status Changed | a server's status changed: `pending`, `active`, `inactive`, `blocked`, or `deleted` | the server + `status`, `previousStatus` |
 | Balance Below Threshold | the balance (`rest`) dropped below **Threshold**; fires once per drop and again only after the balance was back at or above it | the account + `threshold` |
 
-The first poll after activation only records the servers that exist, so activating a workflow fires nothing for them. An empty server list right after a non-empty one is believed only at the second poll in a row (a failed read on the API side answers an empty list). Balance Below Threshold does fire at the first poll when the balance is already below. Status: `blocked` (suspended), `pending` (ordered, not deployed yet), `inactive` (expired), `active`. All events need the `read` scope.
+The first poll after activation only records the servers that exist, so activating a workflow fires nothing for them. An empty server list is believed only at the second poll in a row (a failed read on the API side answers an empty list), and a deleted server that shows up again is not reported as ready. Balance Below Threshold does fire at the first poll when the balance is already below. Status: `blocked` (suspended), `pending` (ordered, not deployed yet), `inactive` (expired), `active`. All events need the `read` scope.
 
 ## Example workflows
 
