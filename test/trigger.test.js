@@ -85,6 +85,16 @@ describe('an empty list after servers (api-my answers [] on a failed DB read)', 
     expect((await p(gql({ productMy: [active(1), active(2)] })))[0].map((o) => o.json.id)).toEqual([2])
   })
 
+  test('only deleted servers left: an empty list is normal, a new server fires at once', async () => {
+    const p = series('serverReady')
+    await p(gql({ productMy: [active(1)] }))
+    await p(gql({ productMy: [] }))
+    await p(gql({ productMy: [] }))
+    // state = tombstones only: the next empty poll needs no confirmation
+    await p(gql({ productMy: [] }))
+    expect((await p(gql({ productMy: [active(5)] })))[0][0].json.id).toBe(5)
+  })
+
   test('an empty first poll is not a baseline: the next list is recorded silently', async () => {
     const p = series('serverReady')
     expect(await p(gql({ productMy: [] }))).toBeNull()

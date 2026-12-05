@@ -18,7 +18,7 @@ n8n community node package for the DCXV GraphQL API (api-my): action node `DCXV`
 
 ## Commands
 
-`npm ci`; `npm run build` (n8n-node build -> `dist/`); `npm run lint` (n8n-node lint, strict: `eslint.config.mjs` must stay the default, so the Bun tests are `.js`: the TS lint rules forbid `bun:test` / `node:*` imports); `bun test test` (98 tests; `test/schema-sync.test.js` validates every operation and the built variables against `../api-my/SDL` with api-my's `graphql`, skipped without it). Scan: `npx @n8n/scan-community-package <dir>` reads `npm pack --json`, which npm 12 changed to an object: run it with npm 11 on PATH.
+`npm ci`; `npm run build` (n8n-node build -> `dist/`); `npm run lint` (n8n-node lint, strict: `eslint.config.mjs` must stay the default, so the Bun tests are `.js`: the TS lint rules forbid `bun:test` / `node:*` imports); `bun test test` (99 tests; `test/schema-sync.test.js` validates every operation and the built variables against `../api-my/SDL` with api-my's `graphql`, skipped without it). Scan: `npx @n8n/scan-community-package <dir>` reads `npm pack --json`, which npm 12 changed to an object: run it with npm 11 on PATH.
 
 ## Release
 
