@@ -11,6 +11,7 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow'
 import {
   buildOrderInput,
+  checkPowerResult,
   checkPtrResult,
   checkSetResult,
   clusterOptions,
@@ -314,6 +315,9 @@ export class Dcxv implements INodeType {
       }
     }
 
+    // idempotency keys sent in this run: one key on two items would buy one server and report two
+    const idems = new Set<string>()
+
     for (let i = 0; i < items.length; i++) {
       try {
         const resource = this.getNodeParameter('resource', i) as string
@@ -347,15 +351,18 @@ export class Dcxv implements INodeType {
             cluster: Number(this.getNodeParameter('cluster', i)),
             osId,
             osName: String(os.name),
-            cores: this.getNodeParameter('cores', i) as number,
-            ram: this.getNodeParameter('ram', i) as number,
-            disk: this.getNodeParameter('disk', i) as number,
-            ip: (extra.ip as number) ?? 1,
-            backup: (extra.backup as number) ?? 0,
+            cores: Number(this.getNodeParameter('cores', i)),
+            ram: Number(this.getNodeParameter('ram', i)),
+            disk: Number(this.getNodeParameter('disk', i)),
+            ip: Number(extra.ip ?? 1),
+            backup: Number(extra.backup ?? 0),
             hostname: extra.hostname as string,
             sshkey: extra.sshkey as string,
-            idem: extra.idem as string,
+            // default: stable across Retry On Fail of this execution, so a retry gets the first order back
+            idem: (extra.idem as string) || `n8n-${this.getExecutionId()}-${i}`,
           }), i)
+          if (idems.has(inp.idem as string)) throw fail(`Idempotency key "${inp.idem}" is already used by another item of this run: give each item its own key`, i)
+          idems.add(inp.idem as string)
           // productOrder needs the price; api-my recomputes and refuses a lower one
           const calc = (await dcxvRequest.call(this, Q_CALC_PRICE, { inp })).productCalcPrice as IDataObject
           if (!calc || !calc.ok) throw fail(`Price check failed: ${calc?.reason || 'no answer'}`, i)
@@ -372,7 +379,7 @@ export class Dcxv implements INodeType {
           continue
         }
 
-        const id = this.getNodeParameter('serverId', i) as number
+        const id = Number(this.getNodeParameter('serverId', i))
         if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw fail(`Server ID must be a positive whole number, got ${id}`, i)
 
         if (operation === 'get') {
@@ -389,14 +396,16 @@ export class Dcxv implements INodeType {
           const command = this.getNodeParameter('command', i) as string
           const inp = check(() => powerInput(id, command), i)
           const data = await dcxvRequest.call(this, M_PRODUCT_SET, { inp })
-          push(check(() => checkSetResult(data.productSet as IDataObject, `${inp.cmd} of server ${id}`), i))
+          const r = check(() => checkSetResult(data.productSet as IDataObject, `${inp.cmd} of server ${id}`), i)
+          check(() => checkPowerResult(r, inp.cmd as string), i)
+          push(r)
         } else if (operation === 'reinstall') {
           const oid = Number(this.getNodeParameter('osId', i))
           if (!Number.isInteger(oid) || oid < 1) throw fail('Choose an OS to reinstall', i)
           const data = await dcxvRequest.call(this, M_PRODUCT_SET, { inp: { id, cmd: 'REINSTALL', oid, k8s: 'NONE' } })
           const r = check(() => checkSetResult(data.productSet as IDataObject, `Reinstall of server ${id}`), i)
-          // only cloud servers reinstall through the API; any other answers no ret and nothing happens
-          if (!r.ret) throw fail(`Reinstall of server ${id} was not started: the API did not confirm it (only cloud servers can be reinstalled this way)`, i)
+          // only cloud servers reinstall through the API (ret OK); any other answers no ret and nothing happens
+          if (r.ret !== 'OK') throw fail(`Reinstall of server ${id} was not started: the API did not confirm it (only cloud servers can be reinstalled this way)`, i)
           push(r)
         } else if (operation === 'setPtr') {
           const ip = this.getNodeParameter('ip', i) as string

@@ -51,6 +51,31 @@ describe('server ready', () => {
   })
 })
 
+describe('an empty list after servers (api-my answers [] on a failed DB read)', () => {
+  test('one empty poll fires nothing and keeps the state', async () => {
+    const p = series('serverStatusChanged')
+    await p(gql({ productMy: [active(1), pending(2)] }))
+    expect(await p(gql({ productMy: [] }))).toBeNull()
+    expect(await p(gql({ productMy: [active(1), pending(2)] }))).toBeNull()
+  })
+
+  test('ready does not refire for every server after a blip', async () => {
+    const p = series('serverReady')
+    await p(gql({ productMy: [active(1)] }))
+    await p(gql({ productMy: [] }))
+    expect(await p(gql({ productMy: [active(1)] }))).toBeNull()
+  })
+
+  test('two empty polls in a row: the servers are deleted', async () => {
+    const p = series('serverStatusChanged')
+    await p(gql({ productMy: [active(1)] }))
+    expect(await p(gql({ productMy: [] }))).toBeNull()
+    const out = await p(gql({ productMy: [] }))
+    expect(out[0].map((o) => [o.json.id, o.json.status])).toEqual([[1, 'deleted']])
+    expect(await p(gql({ productMy: [] }))).toBeNull()
+  })
+})
+
 describe('server status changed', () => {
   test('reports every change with the previous status, deletions included', async () => {
     const p = series('serverStatusChanged')

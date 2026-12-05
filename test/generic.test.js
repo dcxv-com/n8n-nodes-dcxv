@@ -16,6 +16,7 @@ import {
   serverStatus,
   stripSecrets,
 } from '../nodes/Dcxv/GenericFunctions.ts'
+import { DcxvApi } from '../credentials/DcxvApi.credentials.ts'
 import { body, fakeContext, gql } from './fake.js'
 
 const order = { cluster: 16, osId: 101, osName: 'Ubuntu 24.04', cores: 2, ram: 4, disk: 40, ip: 1, backup: 0 }
@@ -40,6 +41,7 @@ describe('dcxvRequest', () => {
     expect(ctx.calls[0].options.method).toBe('POST')
     expect(ctx.calls[0].options.url).toBe('https://dcxv.com/api/graphql')
     expect(ctx.calls[0].options.json).toBe(true)
+    expect(ctx.calls[0].options.disableFollowRedirect).toBe(true)
     expect(body(ctx.calls[0])).toEqual({ query: Q_ACCOUNT })
   })
 
@@ -90,6 +92,31 @@ describe('dcxvRequest', () => {
     const e = await dcxvRequest.call(ctx, Q_ACCOUNT).catch((x) => x)
     expect(e.message).toContain('https')
     expect(ctx.calls.length).toBe(0)
+  })
+})
+
+describe('credential test request', () => {
+  // the n8n expression body, run as plain JS
+  const expr = new DcxvApi().test.request.baseURL.replace(/^=\{\{([\s\S]*)\}\}$/, '$1')
+  const baseURL = (baseUrl) => new Function('$credentials', `return (${expr})`)({ baseUrl })
+
+  test('https base URL is used, trailing slashes dropped', () => {
+    expect(baseURL('https://dcxv.com')).toBe('https://dcxv.com')
+    expect(baseURL(' https://dcxv.com// ')).toBe('https://dcxv.com')
+    // empty = the default, as the node does
+    expect(baseURL('')).toBe('https://dcxv.com')
+    expect(baseURL(undefined)).toBe('https://dcxv.com')
+  })
+
+  test('anything else never reaches a real host with the key', () => {
+    for (const bad of ['http://dcxv.com', 'dcxv.com', 'https://dcxv.com/api', 'ftp://x', 'https://evil.example/x']) {
+      expect(baseURL(bad)).toBe('https://base-url-must-be-https.invalid')
+    }
+  })
+
+  test('the rules reject a bad key (userMy null) and a failed query (data null)', () => {
+    const rules = new DcxvApi().test.rules
+    expect(rules.map((r) => [r.properties.key, r.properties.value])).toEqual([['data.userMy', null], ['data', null]])
   })
 })
 

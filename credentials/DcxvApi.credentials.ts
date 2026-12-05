@@ -46,7 +46,8 @@ export class DcxvApi implements ICredentialType {
   // a bad key gets 200 {data:{userMy:null}}, a failed query {data:null, errors}
   test: ICredentialTestRequest = {
     request: {
-      baseURL: '={{$credentials.baseUrl.replace(/\\/+$/, "")}}',
+      // the same https-only check as the node: any other value tests against an unresolvable host, the key is not sent
+      baseURL: '={{ /^https:\\/\\/[^\\/\\s]+\\/*$/.test(String($credentials.baseUrl || "https://dcxv.com").trim()) ? String($credentials.baseUrl || "https://dcxv.com").trim().replace(/\\/+$/, "") : "https://base-url-must-be-https.invalid" }}',
       url: '/api/graphql',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

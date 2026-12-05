@@ -11,6 +11,7 @@ import { dcxvRequest, diffServers, isReady, Q_ACCOUNT, Q_SERVERS, stripSecrets }
 interface State {
   statuses?: Record<string, string>
   below?: boolean
+  emptyOnce?: boolean
 }
 
 export class DcxvTrigger implements INodeType {
@@ -80,6 +81,12 @@ export class DcxvTrigger implements INodeType {
     if (!Array.isArray(data.productMy)) throw new NodeOperationError(this.getNode(), 'Not authenticated: the key is invalid or has no read scope')
     const servers = (data.productMy as IDataObject[]).filter(Boolean)
     const first = state.statuses === undefined
+    // api-my answers [] when its DB read fails: one empty list after a non-empty one is not believed
+    if (!manual && !servers.length && Object.keys(state.statuses || {}).length && !state.emptyOnce) {
+      state.emptyOnce = true
+      return null
+    }
+    if (!manual) state.emptyOnce = false
     const { next, changes } = diffServers(state.statuses || {}, servers)
     const picked = event === 'serverReady' ? changes.filter(isReady) : changes
     const items = picked.map((c) => ({ json: { ...stripSecrets(c.server), status: c.status, previousStatus: c.previousStatus } }))

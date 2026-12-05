@@ -50,10 +50,10 @@ The credential test reads your account (`userMy`), so the key needs the `read` s
 Notes:
 
 - **Credentials are never in the output by default.** Get Many, Get, Order and the trigger leave out `pass`, `ipmi` and `k8sKubeconfig`. Only Get with **Include Credentials** returns them, and then they are stored in the n8n execution log.
-- **Order** first asks the API for the price of the configuration, then orders at that price. The server is paid from the balance. Set an **Idempotency Key** (for example `={{ $execution.id }}`) so a retried execution returns the first order instead of buying a second server.
+- **Order** first asks the API for the price of the configuration, then orders at that price. It is paid from the balance when the balance covers it; otherwise the order is placed unpaid and waits for payment (`active` false, no `next_pay`). Each item gets an idempotency key (default `n8n-<execution id>-<item index>`), so Retry On Fail inside one execution gets the first order back instead of buying a second server; a new execution (a manual re-run) is a new order. A custom **Idempotency Key** must be 8-64 characters and different for every item (for example `={{ 'order-' + $json.ref }}`); the same key within 10 minutes returns the first order.
 - **AI agents:** the node can be used as an AI tool. Give an agent a key with only the scopes it should have: a `read` key cannot order, delete or change anything.
 - Power actions have a cooldown: the same action on the same server again within a short time answers `rate limit <seconds>`.
-- A refused change is an error, never a silent success: a locked server, a server of another account, or an address that is not on the server.
+- A refused change is an error, never a silent success: a locked server, a server of another account, an address that is not on the server, or a power command the server did not confirm.
 
 ## Trigger
 
@@ -61,11 +61,11 @@ Notes:
 
 | Event | Fires when | Output |
 |---|---|---|
-| Server Ready | a new server finished deploying and is active (it was pending, or appeared already active) | the server + `status`, `previousStatus` |
+| Server Ready | a new server finished deploying and is active (it was pending, or appeared already active, e.g. a restore copy) | the server + `status`, `previousStatus` |
 | Server Status Changed | a server's status changed: `pending`, `active`, `inactive`, `blocked`, or `deleted` | the server + `status`, `previousStatus` |
 | Balance Below Threshold | the balance (`rest`) dropped below **Threshold**; fires once per drop and again only after the balance was back at or above it | the account + `threshold` |
 
-The first poll after activation only records the servers that exist, so activating a workflow fires nothing for them. Balance Below Threshold does fire at the first poll when the balance is already below. Status: `blocked` (suspended), `pending` (ordered, not deployed yet), `inactive` (expired), `active`. All events need the `read` scope.
+The first poll after activation only records the servers that exist, so activating a workflow fires nothing for them. An empty server list right after a non-empty one is believed only at the second poll in a row (a failed read on the API side answers an empty list). Balance Below Threshold does fire at the first poll when the balance is already below. Status: `blocked` (suspended), `pending` (ordered, not deployed yet), `inactive` (expired), `active`. All events need the `read` scope.
 
 ## Example workflows
 

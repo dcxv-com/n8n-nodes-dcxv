@@ -24,6 +24,7 @@ export const fakeContext = ({
     getNode: () => ({ id: 'n1', name: 'DCXV', type: 'n8n-nodes-dcxv.dcxv', typeVersion: 1, position: [0, 0], parameters: {} }),
     continueOnFail: () => continueOnFail,
     getMode: () => mode,
+    getExecutionId: () => '4242',
     getWorkflowStaticData: () => staticData,
     helpers: {
       httpRequestWithAuthentication: async (credential, options) => {

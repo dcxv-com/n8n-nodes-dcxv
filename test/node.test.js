@@ -68,8 +68,14 @@ describe('server read', () => {
     await expect(run(ctx)).rejects.toThrow('Server 999 not found')
   })
 
+  test('a number from an expression may arrive as a string', async () => {
+    const ctx = fakeContext({ params: [{ resource: 'server', operation: 'get', serverId: '501' }], answers: [gql({ productId: { id: 501 } })] })
+    await run(ctx)
+    expect(body(ctx.calls[0]).variables).toEqual({ id: 501 })
+  })
+
   test('server id must be a positive int: no request is sent', async () => {
-    for (const serverId of [0, -1, 1.5, 2147483648]) {
+    for (const serverId of [0, -1, 1.5, 2147483648, '', 'abc', null]) {
       const ctx = fakeContext({ params: [{ resource: 'server', operation: 'get', serverId }] })
       await expect(run(ctx)).rejects.toThrow('Server ID')
       expect(ctx.calls.length).toBe(0)
@@ -79,11 +85,23 @@ describe('server read', () => {
 
 describe('server write', () => {
   test('power stop sends productSet cmd STOP', async () => {
-    const ctx = fakeContext({ params: [{ resource: 'server', operation: 'power', serverId: 501, command: 'stop' }], answers: [gql({ productSet: { id: 501, ret: 'OK' } })] })
+    const ctx = fakeContext({ params: [{ resource: 'server', operation: 'power', serverId: 501, command: 'stop' }], answers: [gql({ productSet: { id: 501, ret: 'STOPPED' } })] })
     const [out] = await run(ctx)
     expect(body(ctx.calls[0]).variables).toEqual({ inp: { id: 501, cmd: 'STOP' } })
     expect(body(ctx.calls[0]).query).toContain('productSet(inp: $inp)')
-    expect(out[0].json).toEqual({ id: 501, ret: 'OK' })
+    expect(out[0].json).toEqual({ id: 501, ret: 'STOPPED' })
+  })
+
+  test('power: success only with the ret api-my gives a confirmed command', async () => {
+    for (const [command, ret] of [['start', 'STARTED'], ['reset', 'RESTARTED'], ['shutdown', 'SHUTTED']]) {
+      const ctx = fakeContext({ params: [{ resource: 'server', operation: 'power', serverId: 501, command }], answers: [gql({ productSet: { id: 501, ret } })] })
+      expect((await run(ctx))[0][0].json.ret).toBe(ret)
+    }
+    // a BMC timeout / Proxmox refusal: no ret, no err
+    for (const ret of [null, undefined, 'OK', 'STARTED']) {
+      const ctx = fakeContext({ params: [{ resource: 'server', operation: 'power', serverId: 501, command: 'stop' }], answers: [gql({ productSet: { id: 501, ret } })] })
+      await expect(run(ctx)).rejects.toThrow('STOP of server 501 was not confirmed')
+    }
   })
 
   test('power: null answer (locked / not yours) and err are failures', async () => {
@@ -124,9 +142,11 @@ describe('server write', () => {
     expect(out[0].json.ret).toBe('OK')
   })
 
-  test('reinstall without ret (not a cloud server) is not reported as started', async () => {
-    const ctx = fakeContext({ params: [{ resource: 'server', operation: 'reinstall', serverId: 501, osId: 101 }], answers: [gql({ productSet: { id: 501, ret: null } })] })
-    await expect(run(ctx)).rejects.toThrow('was not started')
+  test('reinstall without ret OK (not a cloud server) is not reported as started', async () => {
+    for (const ret of [null, 'STARTED']) {
+      const ctx = fakeContext({ params: [{ resource: 'server', operation: 'reinstall', serverId: 501, osId: 101 }], answers: [gql({ productSet: { id: 501, ret } })] })
+      await expect(run(ctx)).rejects.toThrow('was not started')
+    }
   })
 
   test('reinstall without an OS sends nothing', async () => {
@@ -173,7 +193,7 @@ describe('order', () => {
   test('a failed price check orders nothing', async () => {
     const ctx = fakeContext({ params: [params], answers: [OS, gql({ productCalcPrice: { ok: false, reason: 'out_of_range:cores' } })] })
     await expect(run(ctx)).rejects.toThrow('Price check failed: out_of_range:cores')
-    await run(ctx).catch(() => {})
+    expect(ctx.calls.length).toBe(2)
     expect(ctx.calls.every((c) => !body(c).query.includes('productOrder'))).toBe(true)
   })
 
@@ -199,6 +219,38 @@ describe('order', () => {
       answers: [OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: null }, [{ message: 'API key scope: write + billing required' }])],
     })
     await expect(run(ctx)).rejects.toThrow('API key scope: write + billing required')
+  })
+
+  test('no key given: a default per execution and item, the same on a retry of the execution', async () => {
+    const answers = () => [OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: { id: 777 } })]
+    const p = { ...params, additionalFields: {} }
+    const a = fakeContext({ params: [p], answers: answers() })
+    const b = fakeContext({ params: [p], answers: answers() })
+    await run(a)
+    await run(b)
+    expect(body(a.calls[2]).variables.inp.idem).toBe('n8n-4242-0')
+    expect(body(b.calls[2]).variables.inp.idem).toBe('n8n-4242-0')
+  })
+
+  test('two items get two default keys', async () => {
+    const p = { ...params, additionalFields: {} }
+    const ctx = fakeContext({
+      params: [p, p],
+      answers: [OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: { id: 1 } }), OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: { id: 2 } })],
+    })
+    const [out] = await run(ctx)
+    expect(out.map((o) => o.json.id)).toEqual([1, 2])
+    expect(body(ctx.calls[2]).variables.inp.idem).toBe('n8n-4242-0')
+    expect(body(ctx.calls[5]).variables.inp.idem).toBe('n8n-4242-1')
+  })
+
+  test('one literal key on two items: the second item orders nothing', async () => {
+    const ctx = fakeContext({
+      params: [params, params],
+      answers: [OS, gql({ productCalcPrice: { ok: true, price: 9.6 } }), gql({ productOrder: { id: 1 } }), OS],
+    })
+    await expect(run(ctx)).rejects.toThrow('already used by another item')
+    expect(ctx.calls.filter((c) => body(c).query.includes('productOrder')).length).toBe(1)
   })
 
   test('a bad idempotency key fails before the price check', async () => {

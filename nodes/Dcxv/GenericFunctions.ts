@@ -86,6 +86,8 @@ export async function dcxvRequest(this: DcxvContext, query: string, variables?: 
     headers: { 'Content-Type': 'application/json' },
     body: variables ? { query, variables } : { query },
     json: true,
+    // the key is in a header: never follow a redirect to another host
+    disableFollowRedirect: true,
   }
   let res: unknown
   try {
@@ -178,6 +180,18 @@ export const POWER_COMMANDS: Record<string, string> = {
   stop: 'STOP',
   reset: 'RESET',
   shutdown: 'SHUTDOWN',
+}
+
+// api-my's ret when the BMC / Proxmox confirmed the command; a failed one answers no ret and no err
+export const POWER_DONE: Record<string, string> = {
+  START: 'STARTED',
+  STOP: 'STOPPED',
+  RESET: 'RESTARTED',
+  SHUTDOWN: 'SHUTTED',
+}
+
+export const checkPowerResult = (r: IDataObject, cmd: string) => {
+  if (r.ret !== POWER_DONE[cmd]) throw new Error(`${cmd} of server ${r.id} was not confirmed${r.ret ? `: ${r.ret}` : ' (the server did not answer the command)'}`)
 }
 
 export const powerInput = (id: number, command: string): IDataObject => {
