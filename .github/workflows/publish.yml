@@ -5,45 +5,66 @@ name: Publish to npm
 # credential. Set it up once at https://www.npmjs.com/package/n8n-nodes-dcxv/access ->
 # Trusted Publisher: GitHub Actions, repo dcxv-com/n8n-nodes-dcxv, workflow publish.yml.
 # n8n verification needs a GitHub Actions publish with provenance (since 2026-05-01).
+# Third-party actions are pinned to commit SHAs; only the publish job gets id-token: write.
 on:
   release:
     types: [published]
 
 permissions:
   contents: read
-  id-token: write # npm OIDC trusted publishing + provenance
 
 jobs:
-  publish:
+  test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      # the latest npm CLI (OIDC publishing) needs Node ^22.22 / ^24.15 / >=26
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
 
-      - run: npm install -g npm@latest
-
-      - run: npm ci
-
       - name: Verify package.json version matches the release tag
         run: |
-          pkg_version="v$(node -p "require('./package.json').version")"
+          pkg_version="$(node -p "require('./package.json').version")"
           tag="${{ github.event.release.tag_name }}"
-          if [ "$pkg_version" != "$tag" ] && [ "${pkg_version#v}" != "$tag" ]; then
+          if [ "$tag" != "$pkg_version" ] && [ "$tag" != "v$pkg_version" ]; then
             echo "package.json version ($pkg_version) does not match release tag ($tag)." >&2
             exit 1
           fi
+
+      - run: npm ci
 
       - run: npm run lint
 
       - run: npm run build
 
       - run: bun test test
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm OIDC trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      # npm >= 11.5.1 for OIDC publishing; it needs Node ^22.22 / ^24.15 / >=26
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - run: npm install -g npm@11.21.3
+
+      # no dependency install scripts in the job that holds the OIDC token
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
 
       # prepublishOnly (n8n-node prerelease) refuses a publish without RELEASE_MODE
       - run: npm publish --provenance --access public

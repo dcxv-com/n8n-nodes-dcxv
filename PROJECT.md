@@ -22,7 +22,7 @@ n8n community node package for the DCXV GraphQL API (api-my): action node `DCXV`
 
 ## Release
 
-`.github/workflows/publish.yml`: on GitHub Release published -> tag == version, lint, build, test, `npm publish --provenance --access public` with `RELEASE_MODE=true` (the `prepublishOnly` n8n-node prerelease guard). OIDC Trusted Publishing, no NPM_TOKEN. Not set up yet: public repo, npm trusted publisher (workflow `publish.yml`), first release, n8n Creator Portal submission. Bump: `package.json` version + `CHANGELOG.md`.
+`.github/workflows/publish.yml`: on GitHub Release published -> job `test` (contents: read: tag == version, lint, build, test), then job `publish` (the only one with `id-token: write`: `npm ci --ignore-scripts`, build, npm 11.21.3, `npm publish --provenance --access public` with `RELEASE_MODE=true`, the `prepublishOnly` n8n-node prerelease guard). Every action is pinned to a commit SHA (tag in a comment), in `ci.yml` too; a bump = `git ls-remote` the new tag. OIDC Trusted Publishing, no NPM_TOKEN. Not set up yet: public repo, npm trusted publisher (workflow `publish.yml`), first release, n8n Creator Portal submission. Bump: `package.json` version + `CHANGELOG.md`.
 
 ## Open
 
